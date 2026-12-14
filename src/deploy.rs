@@ -51,14 +51,6 @@ fn systemd_user_dir() -> Result<PathBuf> {
     Ok(base.join("systemd/user"))
 }
 
-/// Absolute path of the current binary, to bake into the systemd unit.
-fn current_exe() -> String {
-    std::env::current_exe()
-        .ok()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| GETTEXT_DOMAIN.to_string())
-}
-
 /// Copies the binaries (`aurveto`, and `aurveto-gui` if it was built) into
 /// the user executables directory (`~/.local/bin`).
 ///
@@ -136,11 +128,16 @@ fn sibling_binary(name: &str) -> Option<String> {
     path.exists().then(|| path.display().to_string())
 }
 
-/// A renamed GUI build keeps its suffix on the CLI it pairs with:
-/// `aurveto-gui-dev` drives `aurveto-dev`, not the packaged `aurveto` that a
-/// bare name would resolve to — the GUI would silently run another version.
-fn sibling_name(gui_exe_name: &str, name: &str) -> String {
-    let suffix = gui_exe_name.strip_prefix(BIN_GUI).unwrap_or("");
+/// A renamed build keeps its suffix on the binary it pairs with:
+/// `aurveto-gui-dev` and `aurveto-dev` both drive `aurveto-dev`, not the
+/// packaged `aurveto` that a bare name would resolve to — the frontend would
+/// silently run another version.
+fn sibling_name(exe_name: &str, name: &str) -> String {
+    // BIN_GUI first: BIN_CLI is a prefix of it.
+    let suffix = exe_name
+        .strip_prefix(BIN_GUI)
+        .or_else(|| exe_name.strip_prefix(BIN_CLI))
+        .unwrap_or("");
     format!("{name}{suffix}")
 }
 
@@ -226,19 +223,20 @@ pub fn install_locales() -> Result<()> {
 /// Writes (or refreshes) the notification systemd units then enables or disables
 /// the timer depending on `cfg.enabled`.
 ///
-/// The service runs `<exe> notify`: all the notification logic is in Rust,
-/// nothing is hard-baked into a shell string.
+/// The service runs `<cli> notify`: all the notification logic is in Rust,
+/// nothing is hard-baked into a shell string. Always the CLI, never the running
+/// binary: the GUI also calls this, and it has no `notify` subcommand.
 pub fn apply_notify(cfg: &NotifyConfig) -> Result<()> {
     let dir = systemd_user_dir()?;
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let exe = current_exe();
+    let cli = cli_command();
 
     let service = format!(
         "[Unit]\n\
          Description=aurveto update notification\n\n\
          [Service]\n\
          Type=oneshot\n\
-         ExecStart={exe} notify\n"
+         ExecStart={cli} notify\n"
     );
     let interval = cfg.interval_hours.max(1);
     let timer = format!(
@@ -370,5 +368,11 @@ mod tests {
     fn a_renamed_gui_pairs_with_the_same_renamed_cli() {
         assert_eq!(sibling_name("aurveto-gui-dev", BIN_CLI), "aurveto-dev");
         assert_eq!(sibling_name("aurveto-gui", BIN_CLI), "aurveto");
+    }
+
+    #[test]
+    fn a_renamed_cli_resolves_to_itself() {
+        assert_eq!(sibling_name("aurveto-dev", BIN_CLI), "aurveto-dev");
+        assert_eq!(sibling_name("aurveto", BIN_CLI), "aurveto");
     }
 }
