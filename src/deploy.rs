@@ -24,8 +24,10 @@ const BIN_MODE: u32 = 0o755;
 const GETTEXT_DOMAIN: &str = "aurveto";
 /// Base name of the notification systemd units (`.service` / `.timer`).
 const NOTIFY_UNIT: &str = "aurveto-notify";
-/// Delay after boot before the first check.
-const NOTIFY_BOOT_DELAY: &str = "2min";
+/// Delay after the timer is activated (login, enable) before the first check.
+/// Relative to activation, not boot: `OnBootSec` is already elapsed when the
+/// timer starts late, which leaves it dead (`elapsed`, never re-armed).
+const NOTIFY_START_DELAY: &str = "2min";
 /// How often the `sudo` timestamp is refreshed during an install run. Well
 /// under the default 15-minute `timestamp_timeout`, so even a long build never
 /// lets the session expire.
@@ -243,9 +245,8 @@ pub fn apply_notify(cfg: &NotifyConfig) -> Result<()> {
         "[Unit]\n\
          Description=aurveto periodic update check\n\n\
          [Timer]\n\
-         OnBootSec={NOTIFY_BOOT_DELAY}\n\
-         OnUnitActiveSec={interval}h\n\
-         Persistent=true\n\n\
+         OnActiveSec={NOTIFY_START_DELAY}\n\
+         OnUnitActiveSec={interval}h\n\n\
          [Install]\n\
          WantedBy=timers.target\n"
     );
